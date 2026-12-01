@@ -78,6 +78,12 @@ export class Sfx {
     this._noise(0.06, { vol: 0.62, freq: 5200, q: 3.0, delay: 0.01 });
     this._tone(base, 0.28, { type: 'sawtooth', vol: 0.35, slide: 35 });
   }
+  laser(idx = 0) {
+    if (!this._ensure()) return;
+    const base = 920 + (idx % 3) * 210;
+    this._tone(base, 0.16, { type: 'sawtooth', vol: 0.18, slide: base * 0.35 });
+    this._noise(0.14, { vol: 0.36, freq: 3200, q: 2.8, slide: 900 });
+  }
   select() { if (this._ensure()) { this._tone(660, 0.12, { type: 'triangle', vol: 0.15 }); this._tone(990, 0.15, { type: 'triangle', vol: 0.12, delay: 0.06 }); } }
   error() { if (this._ensure()) this._tone(180, 0.2, { type: 'square', vol: 0.08, slide: 120 }); }
   turn() { if (this._ensure()) { this._tone(880, 0.15, { vol: 0.1 }); this._tone(1320, 0.25, { vol: 0.08, delay: 0.08 }); } }

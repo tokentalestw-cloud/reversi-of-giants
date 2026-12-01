@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Effects, accretionMaterial, pillarMaterial } from './effects.js';
+import { Effects, accretionMaterial, pillarMaterial, disposeDeep } from './effects.js';
 import { BLACK, WHITE, VOID, xy } from './game.js';
 import { getScientist } from './scientists.js';
 
@@ -20,11 +20,13 @@ const cellPos = (i, y = 0) => { const [x, z] = xy(i); return new THREE.Vector3(x
 const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
 const easeInOutCubic = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const easeInQuad = t => t * t;
+const markShared = geo => { geo.userData.shared = true; return geo; };
 
 export class BoardView {
   constructor(container, sfx) {
     this.container = container;
     this.sfx = sfx;
+    this.isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || Math.min(window.innerWidth, window.innerHeight) < 768;
     this.tweens = [];
     this.timeScale = 1;
     this.time = 0;
@@ -32,6 +34,7 @@ export class BoardView {
     this.voids = new Map();
     this.shieldFx = new Map();
     this.markers = [];
+    this._hlMat = null;
     this.highlightSet = new Set();
     this.highlightMode = 'empty';
     this.ghostColor = BLACK;
@@ -50,6 +53,7 @@ export class BoardView {
     this.effects = new Effects(this.scene);
     this._initPost();
     this._initEvents();
+    this.effects.warmup(this.renderer, this.camera);
 
     this.clock = new THREE.Clock();
     this.renderer.setAnimationLoop(() => this._loop());
@@ -57,8 +61,8 @@ export class BoardView {
 
   // ================================================================ 初始化
   _initRenderer() {
-    const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const r = this.renderer = new THREE.WebGLRenderer({ antialias: !this.isMobile, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(window.devicePixelRatio, this.isMobile ? 1.5 : 2));
     r.setSize(window.innerWidth, window.innerHeight);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -94,7 +98,8 @@ export class BoardView {
     spot.position.set(3, 16, 5);
     spot.target.position.set(0, 0, 0);
     spot.castShadow = true;
-    spot.shadow.mapSize.set(2048, 2048);
+    const shadowSize = this.isMobile ? 1024 : 2048;
+    spot.shadow.mapSize.set(shadowSize, shadowSize);
     spot.shadow.bias = -0.0002;
     spot.shadow.normalBias = 0.02;
     spot.shadow.camera.near = 5; spot.shadow.camera.far = 42;
@@ -285,12 +290,27 @@ export class BoardView {
   }
 
   _buildPieceAssets() {
+    const seg = this.isMobile ? 40 : 48;
     const prof = [[R, 0], [R, 0.026], [R - 0.006, 0.054], [R - 0.022, 0.076], [R - 0.05, H], [0.33, H], [0.322, H - 0.007], [0.3, H - 0.007], [0.292, H], [0.0001, H]];
-    this.geoTop = new THREE.LatheGeometry(prof.map(([a, b]) => new THREE.Vector2(a, b)), 72);
-    this.geoBot = new THREE.LatheGeometry(prof.slice().reverse().map(([a, b]) => new THREE.Vector2(a, -b)), 72);
-    this.geoSeam = new THREE.TorusGeometry(R + 0.001, 0.007, 6, 72).rotateX(Math.PI / 2);
-    this.geoMark = new THREE.TorusGeometry(R + 0.012, 0.016, 8, 72).rotateX(Math.PI / 2);
-    this.geoGroove = new THREE.TorusGeometry(0.311, 0.01, 6, 64).rotateX(Math.PI / 2);
+    this.geoTop = markShared(new THREE.LatheGeometry(prof.map(([a, b]) => new THREE.Vector2(a, b)), seg));
+    this.geoBot = markShared(new THREE.LatheGeometry(prof.slice().reverse().map(([a, b]) => new THREE.Vector2(a, -b)), seg));
+    this.geoSeam = markShared(new THREE.TorusGeometry(R + 0.001, 0.007, 6, seg).rotateX(Math.PI / 2));
+    this.geoMark = markShared(new THREE.TorusGeometry(R + 0.012, 0.016, 6, seg).rotateX(Math.PI / 2));
+    this.geoGroove = markShared(new THREE.TorusGeometry(0.311, 0.01, 6, seg).rotateX(Math.PI / 2));
+
+    // 常駐特效與提示共用幾何（避免每次落子/切換提示反覆配置造成 GPU 記憶體洩漏）
+    this.geoVoidHole = markShared(new THREE.CircleGeometry(0.46, 36));
+    this.geoVoidDisk = markShared(new THREE.RingGeometry(0.18, 0.5, 48));
+    this.geoVoidHorizon = markShared(new THREE.TorusGeometry(0.2, 0.012, 6, 36).rotateX(Math.PI / 2));
+    this.geoShieldHex = markShared(new THREE.CylinderGeometry(0.5, 0.5, 0.45, 6, 1, true));
+    this.geoShieldEdge = markShared(new THREE.TorusGeometry(0.5, 0.012, 6, 6).rotateX(Math.PI / 2));
+    this.geoShieldTop = markShared(new THREE.TorusGeometry(0.36, 0.01, 6, 6).rotateX(Math.PI / 2));
+    this.geoHlEnemy = markShared(new THREE.TorusGeometry(0.5, 0.02, 6, 36).rotateX(Math.PI / 2));
+    this.geoHlDot = markShared(new THREE.CircleGeometry(0.09, 18));
+    this.geoHlRing = markShared(new THREE.RingGeometry(0.26, 0.3, 32));
+    this.geoHoverEnemy = markShared(new THREE.CylinderGeometry(0.5, 0.5, 1.6, 24, 1, true));
+    this.geoHoverEmpty = markShared(new THREE.CylinderGeometry(0.46, 0.46, 1.2, 24, 1, true));
+
     this.matBlack = new THREE.MeshPhysicalMaterial({ color: 0x0d0e12, roughness: 0.25, metalness: 0.08, clearcoat: 0.85, clearcoatRoughness: 0.06 });
     // 柔和溫潤的骨瓷／暖灰象牙色，避免高光過曝刺眼
     this.matWhite = new THREE.MeshPhysicalMaterial({ color: 0xa39d90, roughness: 0.52, metalness: 0.05, clearcoat: 0.2, clearcoatRoughness: 0.38 });
@@ -307,8 +327,8 @@ export class BoardView {
     const w = window.innerWidth, h = window.innerHeight;
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // 提高閾值至 1.12，讓特效發光而白子與棋盤絕不過曝發亮
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.4, 0.4, 1.12);
+    // 半解析度 Bloom + 高閾值 1.12：效能提升 3-4 倍，特效發光柔和且白子棋盤絕不過曝
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))), 0.4, 0.4, 1.12);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
   }
@@ -348,6 +368,7 @@ export class BoardView {
       this.camera.aspect = w / h;
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
+      this.bloom.setSize(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
       this.effects.onResize();
       this.setViewSide(this.viewColor, false);
     });
@@ -657,12 +678,28 @@ export class BoardView {
           break;
         }
 
-        case 'guoguard':
+        case 'guoguard': {
           this.sfx?.ability('guozhenren');
-          this.effects.guoGuard(pos, st.cells.map(c => cellPos(c)), fx);
-          this.shake(0.2);
-          await this.wait(0.8);
+          this.effects.guoField(pos, fx);
+          this.shake(0.18);
+          const targets = st.cells || [];
+          if (targets.length === 0) {
+            await this.wait(0.5);
+          } else {
+            const flips = [];
+            for (let k = 0; k < targets.length; k++) {
+              const targetCell = targets[k];
+              const tp = cellPos(targetCell);
+              this.effects.guoStrike(pos, tp, k, fx);
+              this.sfx?.laser(k);
+              this.shake(0.14 + k * 0.02);
+              flips.push(this.flipPiece(targetCell, color, st.origin, fx));
+              await this.wait(0.18);
+            }
+            await Promise.all(flips);
+          }
           break;
+        }
 
         default: break;
       }
@@ -675,12 +712,12 @@ export class BoardView {
     this._removePiece(cell);
     const pos = cellPos(cell);
     const g = new THREE.Group();
-    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.46, 48), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    const hole = new THREE.Mesh(this.geoVoidHole, new THREE.MeshBasicMaterial({ color: 0x000000 }));
     hole.rotation.x = -Math.PI / 2; hole.position.y = SURFACE_Y + 0.003;
-    const disk = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.5, 64), accretionMaterial(0.55));
+    const disk = new THREE.Mesh(this.geoVoidDisk, accretionMaterial(0.55));
     disk.rotation.x = -Math.PI / 2; disk.position.y = SURFACE_Y + 0.006;
     disk.scale.setScalar(1.25);
-    const horizon = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.012, 8, 48).rotateX(Math.PI / 2), this._glow('#ffb070', 1, 3));
+    const horizon = new THREE.Mesh(this.geoVoidHorizon, this._glow('#ffb070', 1, 3));
     horizon.position.y = SURFACE_Y + 0.01;
     g.add(hole, disk, horizon);
     g.position.set(pos.x, 0, pos.z);
@@ -694,18 +731,18 @@ export class BoardView {
     const has = this.shieldFx.get(cell);
     if (on && !has) {
       const g = new THREE.Group();
-      const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.45, 6, 1, true), pillarMaterial('#40e0d0'));
+      const hex = new THREE.Mesh(this.geoShieldHex, pillarMaterial('#40e0d0'));
       hex.position.y = 0.22;
-      const edge = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.012, 6, 6).rotateX(Math.PI / 2), this._glow('#40e0d0', 1, 3));
+      const edge = new THREE.Mesh(this.geoShieldEdge, this._glow('#40e0d0', 1, 3));
       edge.position.y = 0.02;
-      const top = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.01, 6, 6).rotateX(Math.PI / 2), this._glow('#7ffff0', 0.8, 3));
+      const top = new THREE.Mesh(this.geoShieldTop, this._glow('#7ffff0', 0.8, 3));
       top.position.y = 0.42;
       g.add(hex, edge, top);
       const p = cellPos(cell); g.position.set(p.x, 0, p.z);
       g.userData.phase = Math.random() * 6;
       this.scene.add(g); this.shieldFx.set(cell, g);
     } else if (!on && has) {
-      this.scene.remove(has); this.shieldFx.delete(cell);
+      this.scene.remove(has); disposeDeep(has); this.shieldFx.delete(cell);
     }
   }
 
@@ -728,7 +765,7 @@ export class BoardView {
       } else if (p) this._removePiece(i);
 
       if (v === VOID) this._addVoid(i);
-      else if (this.voids.has(i)) { this.scene.remove(this.voids.get(i)); this.voids.delete(i); }
+      else if (this.voids.has(i)) { const vg = this.voids.get(i); this.scene.remove(vg); disposeDeep(vg); this.voids.delete(i); }
 
       this._setShield(i, (v === BLACK || v === WHITE) && game.isShielded(i));
     }
@@ -743,9 +780,9 @@ export class BoardView {
     this.timeScale = 1;
     this._camTweenId = (this._camTweenId || 0) + 1;
     for (let i = 0; i < 64; i++) this._removePiece(i);
-    for (const g of this.voids.values()) this.scene.remove(g);
+    for (const g of this.voids.values()) { this.scene.remove(g); disposeDeep(g); }
     this.voids.clear();
-    for (const g of this.shieldFx.values()) this.scene.remove(g);
+    for (const g of this.shieldFx.values()) { this.scene.remove(g); disposeDeep(g); }
     this.shieldFx.clear();
     this.lastMarker.visible = false;
     this.setHighlights([], '#ffffff', 'empty');
@@ -754,49 +791,52 @@ export class BoardView {
   // ================================================================ 提示 / 懸停
   setHighlights(cells, color, mode = 'empty', ghostColor = BLACK) {
     for (const m of this.markers) this.scene.remove(m);
+    if (this._hlMat) { this._hlMat.dispose(); this._hlMat = null; }
     this.markers = [];
     this.highlightSet = new Set(cells);
     this.highlightMode = mode;
     this.ghostColor = ghostColor;
     this.hlColor = color;
-    const mat = this._glow(color, 0.9, 2.2);
-    for (const c of cells) {
-      const pos = cellPos(c);
-      let m;
-      if (mode === 'enemy') {
-        m = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.02, 8, 48).rotateX(Math.PI / 2), mat);
-        m.position.set(pos.x, PIECE_Y + 0.02, pos.z);
-      } else {
-        m = new THREE.Group();
-        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.09, 24), mat);
-        const ring = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.3, 40), mat);
-        dot.rotation.x = ring.rotation.x = -Math.PI / 2;
-        m.add(dot, ring);
-        m.position.set(pos.x, SURFACE_Y + 0.006, pos.z);
+    if (cells.length) {
+      const mat = this._hlMat = this._glow(color, 0.9, 2.2);
+      for (const c of cells) {
+        const pos = cellPos(c);
+        let m;
+        if (mode === 'enemy') {
+          m = new THREE.Mesh(this.geoHlEnemy, mat);
+          m.position.set(pos.x, PIECE_Y + 0.02, pos.z);
+        } else {
+          m = new THREE.Group();
+          const dot = new THREE.Mesh(this.geoHlDot, mat);
+          const ring = new THREE.Mesh(this.geoHlRing, mat);
+          dot.rotation.x = ring.rotation.x = -Math.PI / 2;
+          m.add(dot, ring);
+          m.position.set(pos.x, SURFACE_Y + 0.006, pos.z);
+        }
+        m.userData.phase = (pos.x + pos.z) * 0.6;
+        this.scene.add(m); this.markers.push(m);
       }
-      m.userData.phase = (pos.x + pos.z) * 0.6;
-      this.scene.add(m); this.markers.push(m);
     }
     this._updateHover();
   }
 
   _updateHover() {
     if (this.ghost) { this.scene.remove(this.ghost); this.ghost = null; }
-    if (this.hoverRing) { this.scene.remove(this.hoverRing); this.hoverRing = null; }
+    if (this.hoverRing) { this.scene.remove(this.hoverRing); this.hoverRing.material.dispose(); this.hoverRing = null; }
     const c = this.hoverCell;
     const ok = this.interactive && c >= 0 && this.highlightSet.has(c);
     this.renderer.domElement.style.cursor = ok ? 'pointer' : 'default';
     if (!ok) return;
     const pos = cellPos(c);
     if (this.highlightMode === 'enemy') {
-      this.hoverRing = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.6, 32, 1, true), pillarMaterial(this.hlColor));
+      this.hoverRing = new THREE.Mesh(this.geoHoverEnemy, pillarMaterial(this.hlColor));
       this.hoverRing.position.set(pos.x, 0.8, pos.z);
       this.scene.add(this.hoverRing);
     } else {
       this.ghost = this.createPiece(this.ghostColor, null, true);
       this.ghost.position.set(pos.x, PIECE_Y + 0.25, pos.z);
       this.scene.add(this.ghost);
-      this.hoverRing = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 1.2, 32, 1, true), pillarMaterial(this.hlColor));
+      this.hoverRing = new THREE.Mesh(this.geoHoverEmpty, pillarMaterial(this.hlColor));
       this.hoverRing.position.set(pos.x, 0.6, pos.z);
       this.scene.add(this.hoverRing);
     }

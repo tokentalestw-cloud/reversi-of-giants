@@ -239,9 +239,9 @@ h1 { margin: 6px 0 4px; font-size: clamp(28px, 7.5vw, 44px); font-weight: 900; l
 /* ---------- 技能橫幅 ---------- */
 #banner { position: fixed; inset: 0; z-index: 40; pointer-events: none; display: flex; align-items: center; justify-content: center; --c: #fff; padding: 16px; }
 .banner-stripe { position: absolute; left: 0; right: 0; height: 170px; background: linear-gradient(90deg, transparent, rgba(0,0,0,.88) 10%, rgba(0,0,0,.88) 90%, transparent);
-  border-top: 2px solid var(--c); border-bottom: 2px solid var(--c); box-shadow: 0 0 50px var(--c), inset 0 0 60px rgba(0,0,0,.6); animation: stripe 1.7s cubic-bezier(.7,0,.3,1) forwards; }
+  border-top: 2px solid var(--c); border-bottom: 2px solid var(--c); box-shadow: 0 0 32px var(--c), inset 0 0 40px rgba(0,0,0,.6); animation: stripe 1.7s cubic-bezier(.7,0,.3,1) forwards; will-change: transform, opacity; }
 .banner-stripe::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, transparent 0 22px, rgba(255,255,255,.03) 22px 24px); }
-.banner-inner { position: relative; display: flex; align-items: center; gap: 16px; max-width: 92vw; animation: bin 1.7s cubic-bezier(.7,0,.3,1) forwards; }
+.banner-inner { position: relative; display: flex; align-items: center; gap: 16px; max-width: 92vw; animation: bin 1.7s cubic-bezier(.7,0,.3,1) forwards; will-change: transform, opacity; }
 .banner-portrait { width: 110px; height: 110px; border-radius: 50%; overflow: hidden; border: 3px solid var(--c); box-shadow: 0 0 36px var(--c); flex: none; }
 .banner-portrait img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.15); }
 .b-player { font-size: 11px; letter-spacing: 3px; color: var(--dim); }

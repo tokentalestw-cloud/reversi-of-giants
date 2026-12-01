@@ -337,8 +337,11 @@ export class Game {
           }
           cand.sort((a, b) => b.score - a.score);
           const hacked = spare(cand.slice(0, 3).map(x => x.c));
+          for (const c of hacked) {
+            B[c] = color;
+            this.betrayed[c] = (this.betrayed[c] || 0) + 1;
+          }
           res.steps.push({ kind: 'guoguard', origin: i, cells: hacked });
-          flip(hacked, 'flip', { style: 'guozhenren' });
           // 為場上師父劉真人、郭真人自身及周圍己方棋子架起 2 回合「資工防火牆」護盾
           const guardSet = new Set([i, ...neighbors(i).filter(c => B[c] === color)]);
           for (let c = 0; c < 64; c++) {

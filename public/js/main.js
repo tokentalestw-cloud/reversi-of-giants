@@ -309,7 +309,7 @@ function logResult(res) {
   if (res.action.type === 'pass') { log(`${who} 跳過回合`, pc); return; }
   let flipped = 0, removed = 0;
   for (const st of res.steps) {
-    if (st.kind === 'flip' || st.kind === 'lightning' || st.kind === 'fivewhip') flipped += st.cells.length;
+    if (st.kind === 'flip' || st.kind === 'lightning' || st.kind === 'fivewhip' || st.kind === 'punish' || st.kind === 'guoguard') flipped += st.cells.length;
     if (st.kind === 'remove') removed += st.cells.length;
   }
   const where = cellName(res.action.cell);
